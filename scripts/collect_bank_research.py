@@ -119,7 +119,7 @@ def main():
     if len(tweets) == 0:
         ct.log("No bank-research tweets collected — skipping writes to "
                "preserve existing tweets_bank_research.json. Exiting without changes.")
-        ct.write_collection_health("fail", "zero tweets collected", api_calls,
+        ct.write_collection_health("fail", ct.zero_tweets_reason(), api_calls,
                                    script="collect_bank_research")
         sys.exit(1)
 

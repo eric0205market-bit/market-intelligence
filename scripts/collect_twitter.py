@@ -41,6 +41,12 @@ AUTH_PREFIX = "Bearer "
 REQUEST_TIMEOUT = 30          # seconds
 SLEEP_BETWEEN_CALLS = 0.5     # seconds, basic rate limiting
 COST_PER_CALL_USD = 0.001
+# HTTP 429 from GetXAPI ("Pool · Please try again shortly") means their pool of
+# X accounts is overloaded — transient, and 429s are not billed. Retry the same
+# request after these pauses; stop retrying for the rest of the run once the
+# total time spent waiting on 429s would exceed RETRY_429_BUDGET_S.
+RETRY_429_WAITS_S = (20, 60, 120)
+RETRY_429_BUDGET_S = 600
 WATCHLIST_BATCH_SIZE = 15
 WATCHLIST_MAX_PAGES = 3       # safety cap per batch
 RESEARCH_MAX_PAGES = 1        # one page (~20 results) per research query
@@ -117,6 +123,11 @@ RESEARCH_SEARCHES = [
 ]
 
 
+# Per-process HTTP outcome counters (collect_twitter and collect_bank_research
+# run as separate processes, so each gets its own). Written into the health file.
+HTTP_STATS = {"ok": 0, "errors": Counter(), "retries_429": 0, "wait_429_s": 0}
+
+
 def log(msg):
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{ts}] {msg}", flush=True)
@@ -145,15 +156,33 @@ def write_collection_health(status, reason_or_tweet_count, api_calls,
         "checked_at": datetime.datetime.now(datetime.timezone.utc)
                               .strftime("%Y-%m-%dT%H:%M:%SZ"),
         "api_calls_made": api_calls,
+        "http_ok": HTTP_STATS["ok"],
+        "http_errors": dict(HTTP_STATS["errors"]),
+        "retries_429": HTTP_STATS["retries_429"],
+        "wait_429_s": HTTP_STATS["wait_429_s"],
     }
     if status == "ok":
         payload["collected_at"] = payload["checked_at"]
         payload["tweet_count"] = reason_or_tweet_count
     else:
         payload["reason"] = reason_or_tweet_count
+    log(f"HTTP summary [{script}]: ok={HTTP_STATS['ok']} "
+        f"errors={dict(HTTP_STATS['errors'])} retries_429={HTTP_STATS['retries_429']} "
+        f"wait_429={HTTP_STATS['wait_429_s']}s")
     LATEST_DIR.mkdir(parents=True, exist_ok=True)
     (LATEST_DIR / f"_collection_health_{script}.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def zero_tweets_reason():
+    """Failure reason for a zero-tweet run: name the HTTP code(s) when every
+    request failed, so the health file says *why* instead of only "zero"."""
+    errs = HTTP_STATS["errors"]
+    if HTTP_STATS["ok"] == 0 and errs:
+        return "all requests failed: " + ", ".join(
+            f"HTTP {code}" if str(code).isdigit() else str(code)
+            for code, _ in errs.most_common())
+    return "zero tweets collected"
 
 
 def chunked(seq, size):
@@ -508,14 +537,48 @@ def api_search(api_key, query, max_pages):
         params = {QUERY_PARAM: query, PRODUCT_PARAM: PRODUCT_VALUE}
         if cursor:
             params["cursor"] = cursor
-        try:
-            resp = requests.get(API_URL, headers=headers, params=params,
-                                timeout=REQUEST_TIMEOUT)
-            calls += 1
-            resp.raise_for_status()
-            payload = resp.json()
-        except Exception as exc:  # noqa: BLE001 - boundary, log and move on
-            log(f"  ! API error (page {page + 1}): {exc}")
+        payload = None
+        attempt = 0
+        while True:
+            try:
+                resp = requests.get(API_URL, headers=headers, params=params,
+                                    timeout=REQUEST_TIMEOUT)
+                calls += 1
+            except Exception as exc:  # noqa: BLE001 - boundary, log and move on
+                HTTP_STATS["errors"][type(exc).__name__] += 1
+                log(f"  ! API error (page {page + 1}): {exc}")
+                break
+            if resp.status_code == 429:
+                HTTP_STATS["errors"]["429"] += 1
+                wait = (RETRY_429_WAITS_S[attempt]
+                        if attempt < len(RETRY_429_WAITS_S) else None)
+                if wait is not None and HTTP_STATS["wait_429_s"] + wait <= RETRY_429_BUDGET_S:
+                    attempt += 1
+                    HTTP_STATS["retries_429"] += 1
+                    HTTP_STATS["wait_429_s"] += wait
+                    log(f"  ! HTTP 429 (page {page + 1}) — retry {attempt}/"
+                        f"{len(RETRY_429_WAITS_S)} in {wait}s "
+                        f"(429 wait so far {HTTP_STATS['wait_429_s']}s)")
+                    time.sleep(wait)
+                    continue
+                why = ("retries exhausted" if wait is None
+                       else f"429 wait budget {RETRY_429_BUDGET_S}s used up")
+                log(f"  ! HTTP 429 (page {page + 1}) — giving up on this query ({why})")
+                break
+            if not resp.ok:
+                HTTP_STATS["errors"][str(resp.status_code)] += 1
+                log(f"  ! API error (page {page + 1}): HTTP {resp.status_code} "
+                    f"{resp.text[:200]!r}")
+                break
+            try:
+                payload = resp.json()
+            except ValueError as exc:
+                HTTP_STATS["errors"]["invalid_json"] += 1
+                log(f"  ! API error (page {page + 1}): invalid JSON: {exc}")
+                break
+            HTTP_STATS["ok"] += 1
+            break
+        if payload is None:
             break
         tweets = extract_tweet_list(payload)
         collected.extend(tweets)
@@ -813,7 +876,7 @@ def main():
     if len(deduped) == 0:
         log("No tweets collected — skipping all writes to preserve existing "
             "data/twitter/latest/. Exiting without changes.")
-        write_collection_health("fail", "zero tweets collected", api_calls)
+        write_collection_health("fail", zero_tweets_reason(), api_calls)
         sys.exit(1)
 
     watchlist_count = sum(1 for t in deduped if t["source"] == "watchlist")
