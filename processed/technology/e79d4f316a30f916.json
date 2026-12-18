@@ -1,0 +1,320 @@
+{
+  "record_id": "e79d4f316a30f916",
+  "source_type": "technology",
+  "source_name": "Hugging Face Blog",
+  "source_url": "https://huggingface.co/blog/kernels-community/incremental-kernel-builds-dynamic-derivations",
+  "title": "Incremental kernel builds with Nix dynamic derivations",
+  "published_date": "2026-12-16",
+  "language": "en",
+  "processed_at": "2026-12-18T11:04:48Z",
+  "processor": "claude-code-sub-opus",
+  "tags": [
+    "AI",
+    "Tech"
+  ],
+  "gist": "Hugging Face's kernel-builder now supports experimental incremental GPU kernel builds by translating CMake-generated Ninja graphs into per-compilation-unit Nix derivations via nix-ninja and Nix 2.36 dynamic derivations, avoiding the evaluation blocking of Import From Derivation. Rebuilding after a one-file change fell 8.5x for causal-conv1d and 20x for layer-norm (39.6 min to 118 s), cutting ~13 hours of compute to ~40 minutes across layer-norm's 20 Torch/CUDA variants.",
+  "themes": [
+    {
+      "theme": "Why kernel builds are slow",
+      "insights": [
+        {
+          "claim": "Hugging Face's kernel-builder uses Nix to build GPU kernels, but caching at whole-kernel granularity means any small change triggers a full rebuild, which can take up to several hours for a kernel like Flash Attention.",
+          "speaker": "Daniël de Kok",
+          "type": "causal",
+          "entities": [
+            "Hugging Face",
+            "kernel-builder",
+            "Nix",
+            "Flash Attention"
+          ],
+          "conviction": "high",
+          "so_what": "Build time is a real tax on GPU kernel iteration speed; tooling that removes it accelerates the open-source kernel ecosystem around PyTorch.",
+          "quote": "Kernel builds can take a long time, up to several hours for a kernel like Flash Attention, and making a small change to a kernel triggers a full rebuild.",
+          "locator": "However, caching at the level of whole kernels",
+          "quote_verified": true
+        },
+        {
+          "claim": "kernel-builder builds each kernel for every supported combination of Torch and CUDA versions; for the layer-norm kernel this amounts to 20 build variants on x86_64-linux.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "kernel-builder",
+            "Torch",
+            "CUDA",
+            "layer-norm"
+          ],
+          "conviction": "high",
+          "so_what": "The Torch x CUDA version matrix multiplies compile cost, a hidden CI expense of supporting the fragmented NVIDIA/PyTorch software stack.",
+          "quote": null,
+          "locator": "These savings add up quickly",
+          "quote_verified": false
+        },
+        {
+          "claim": "Hugging Face does not currently cache kernel build outputs in Nix because users download prebuilt kernels from the Hugging Face Hub using the kernels client.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "Hugging Face Hub",
+            "kernels client",
+            "Nix"
+          ],
+          "conviction": "medium",
+          "so_what": "Shows the Hub acting as the distribution channel for compiled GPU kernels, extending Hugging Face beyond models/datasets into binaries.",
+          "quote": null,
+          "locator": "We do not cache kernel builds",
+          "quote_verified": false
+        }
+      ]
+    },
+    {
+      "theme": "Ninja-to-Nix per-unit derivations",
+      "insights": [
+        {
+          "claim": "Incremental Nix builds can be achieved by making a Nix derivation per compilation unit plus a wrapping derivation that links object files and runs tests, so changing one unit only rebuilds that unit and the link step.",
+          "speaker": "Daniël de Kok",
+          "type": "framework",
+          "entities": [
+            "Nix",
+            "kernel-builder"
+          ],
+          "conviction": "high",
+          "so_what": "A reusable pattern for turning hermetic, reproducible builds into fast incremental ones, relevant to any large CUDA/C++ codebase.",
+          "quote": null,
+          "locator": "Building packages incrementally using Nix",
+          "quote_verified": false
+        },
+        {
+          "claim": "The idea of per-compilation-unit Nix derivations is not new: Eelco Dolstra's 2006 PhD thesis on Nix dedicates a whole chapter (Chapter 10) to it.",
+          "speaker": "Daniël de Kok",
+          "type": "anecdote",
+          "entities": [
+            "Eelco Dolstra",
+            "Nix"
+          ],
+          "conviction": "high",
+          "so_what": "Indicates the innovation is in the newly available Nix plumbing, not the concept.",
+          "quote": "This idea is not new.",
+          "locator": "Building packages incrementally using Nix",
+          "quote_verified": true
+        },
+        {
+          "claim": "kernel-builder avoids hand-writing per-unit derivations by translating the Ninja build file that CMake already generates into Nix derivations, using the existing nix-ninja tool.",
+          "speaker": "Daniël de Kok",
+          "type": "framework",
+          "entities": [
+            "kernel-builder",
+            "CMake",
+            "Ninja",
+            "nix-ninja",
+            "Nix"
+          ],
+          "conviction": "high",
+          "so_what": "Zero-effort adoption for kernel authors: no kernel source changes required, which lowers friction for kernel-builder uptake.",
+          "quote": "The good news is that most of the work of automatically translating Ninja rules to Nix is already done by nix-ninja.",
+          "locator": "Ninja build rules as Nix derivations",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "theme": "Dynamic derivations vs IFD",
+      "insights": [
+        {
+          "claim": "Import From Derivation (IFD) is a poor fit for incremental kernel builds because each IFD blocks Nix evaluation until the imported derivation is built, which for kernels requires building or downloading Torch, a backend such as ROCm, and even the C library, and every build variant triggers a separate IFD.",
+          "speaker": "Daniël de Kok",
+          "type": "causal",
+          "entities": [
+            "Nix",
+            "Import From Derivation",
+            "Torch",
+            "ROCm"
+          ],
+          "conviction": "high",
+          "so_what": "Explains why the naive approach serializes builds across variants; the gain depends on a newer Nix capability.",
+          "quote": "each instance of IFD blocks evaluation (the first phase above) until the imported derivation is built",
+          "locator": "Unfortunately, this comes with a fairly big downside",
+          "quote_verified": true
+        },
+        {
+          "claim": "Nix's experimental dynamic derivations feature lets a derivation depend on a .drv file generated during another derivation's build, allowing the Ninja build graph to be converted to a Nix build graph during the build phase without blocking evaluation.",
+          "speaker": "Daniël de Kok",
+          "type": "framework",
+          "entities": [
+            "Nix",
+            "dynamic derivations",
+            "nix-ninja"
+          ],
+          "conviction": "high",
+          "so_what": "Dynamic derivations are the enabling primitive; their maturation is a signal to watch for broader incremental-Nix adoption.",
+          "quote": null,
+          "locator": "So, what we actually want to do",
+          "quote_verified": false
+        },
+        {
+          "claim": "Since Nix 2.36, an RPC interface lets a build request the Nix daemon to place multiple .drv files in the store, removing the earlier clunkiness of dynamic derivations needing a single .drv output.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "Nix 2.36",
+            "Nix"
+          ],
+          "conviction": "high",
+          "so_what": "Nix 2.36 is the minimum version for this workflow; adoption depends on users upgrading.",
+          "quote": null,
+          "locator": "Dynamic derivations used to be a bit clunky",
+          "quote_verified": false
+        }
+      ]
+    },
+    {
+      "theme": "Benchmark speedups",
+      "insights": [
+        {
+          "claim": "After changing a single .cu file, rebuilding the causal-conv1d kernel (5 compilation units) dropped from 7.4 minutes with a regular build to 53 seconds with an incremental Nix build, an 8.5x speedup.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "causal-conv1d",
+            "kernels-community",
+            "Nix"
+          ],
+          "conviction": "high",
+          "so_what": "Quantifies developer-loop gains for small kernels.",
+          "quote": null,
+          "locator": "Benchmarks",
+          "quote_verified": false
+        },
+        {
+          "claim": "After changing a single .cu file, rebuilding the layer-norm kernel (58 compilation units) dropped from 39.6 minutes to 118 seconds with an incremental Nix build, a 20x speedup saving 37.7 minutes.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "layer-norm",
+            "kernels-community",
+            "Nix"
+          ],
+          "conviction": "high",
+          "so_what": "Headline proof point: order-of-magnitude faster iteration on medium-size GPU kernels.",
+          "quote": "For layer-norm, this takes almost 40 minutes. With an incremental build, the same change is rebuilt in under two minutes.",
+          "locator": "Benchmarks",
+          "quote_verified": true
+        },
+        {
+          "claim": "Across all 20 Torch/CUDA build variants of layer-norm, a one-file change costs around 13 hours of compute with regular builds versus around 40 minutes with incremental builds, saving many CI hours per kernel per day.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "layer-norm",
+            "kernel-builder",
+            "CI"
+          ],
+          "conviction": "medium",
+          "so_what": "Direct CI compute cost reduction; implies lower infrastructure spend for maintaining a broad kernel matrix.",
+          "quote": "incremental builds can save many hours of CI time for every kernel, every day",
+          "locator": "These savings add up quickly",
+          "quote_verified": true
+        },
+        {
+          "claim": "Incremental-build speedup grows with kernel size because regular builds recompile all units while incremental builds recompile only affected ones; the author expects even larger gains for multi-hour kernels like Flash Attention, potentially saving hours per build variant.",
+          "speaker": "Daniël de Kok",
+          "type": "prediction",
+          "entities": [
+            "Flash Attention",
+            "kernel-builder",
+            "Nix"
+          ],
+          "conviction": "medium",
+          "so_what": "Largest payoff lies in heavyweight attention kernels that dominate AI training/inference stacks.",
+          "quote": "For such kernels, a small change could save hours per build variant rather than minutes.",
+          "locator": "The speedup grows with the size of the kernel",
+          "quote_verified": true
+        },
+        {
+          "claim": "The incremental build of layer-norm spends its 118 seconds as 3 s evaluation, 8 s CMake plus nix-ninja, 65 s compiling the one changed unit, 7 s linking and 35 s checks, with the other 57 object files reused from the Nix store.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "layer-norm",
+            "Nix",
+            "nix-ninja",
+            "CMake"
+          ],
+          "conviction": "medium",
+          "so_what": "Remaining time is dominated by the changed unit and checks, so further gains require faster tests, not better caching.",
+          "quote": null,
+          "locator": "Figure 6",
+          "quote_verified": false
+        }
+      ]
+    },
+    {
+      "theme": "Limits and adoption status",
+      "insights": [
+        {
+          "claim": "Incremental Nix kernel builds do not speed up first builds much: the first build of causal-conv1d went from 6.8 to 6.3 minutes and layer-norm from 30.8 to 26.5 minutes.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "causal-conv1d",
+            "layer-norm",
+            "Nix"
+          ],
+          "conviction": "high",
+          "so_what": "Benefits accrue to iterative development and CI, not cold builds.",
+          "quote": null,
+          "locator": "Of course, incremental builds do not make every build faster",
+          "quote_verified": false
+        },
+        {
+          "claim": "Incremental kernel builds still require full recompilation when a header included by every compilation unit changes, typically rebuild after a kernel-builder flake.lock update, and add fixed overhead of roughly 20 seconds (causal-conv1d) to 50 seconds (layer-norm) per rebuild.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "kernel-builder",
+            "Nix"
+          ],
+          "conviction": "high",
+          "so_what": "Caveats bound the realistic savings; header-heavy kernels will see less benefit.",
+          "quote": null,
+          "locator": "Of course, incremental builds do not make every build faster",
+          "quote_verified": false
+        },
+        {
+          "claim": "Incremental builds remain experimental in kernel-builder: default outputs stay non-incremental, and users must opt in via a separate 'incremental' attribute with Nix >= 2.36 and the dynamic-derivations experimental feature enabled.",
+          "speaker": "Daniël de Kok",
+          "type": "data_point",
+          "entities": [
+            "kernel-builder",
+            "Nix 2.36",
+            "huggingface/kernels"
+          ],
+          "conviction": "high",
+          "so_what": "Not production default yet; watch for promotion to default as a maturity signal for Hugging Face's kernel tooling.",
+          "quote": "Incremental builds are still experimental in kernel-builder.",
+          "locator": "Conclusion",
+          "quote_verified": true
+        }
+      ]
+    }
+  ],
+  "insight_total": 17,
+  "top_entities": [
+    "kernel-builder",
+    "Nix",
+    "nix-ninja",
+    "dynamic derivations",
+    "Import From Derivation",
+    "CMake",
+    "Ninja",
+    "layer-norm",
+    "causal-conv1d",
+    "Flash Attention",
+    "Hugging Face Hub",
+    "Torch"
+  ],
+  "source_meta": {
+    "author": "Daniël de Kok",
+    "word_count": 3127,
+    "paywalled": false
+  }
+}
