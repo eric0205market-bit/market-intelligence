@@ -1,0 +1,262 @@
+{
+  "record_id": "74f642cbe7cd2fd1",
+  "source_type": "technology",
+  "source_name": "InfoQ",
+  "source_url": "https://www.infoq.com/articles/large-json-payloads-async-fan-out-gc-spikes/",
+  "title": "How Large JSON Payloads and Async Fan-Out Created GC Spikes During Performance Testing",
+  "published_date": "2026-12-18",
+  "language": "en",
+  "processed_at": "2026-12-19T11:10:23Z",
+  "processor": "claude-code-sub-opus",
+  "tags": [
+    "Tech"
+  ],
+  "gist": "A case study of a Java service migrated from WebSphere 8.5.5 on VMs to Tomcat on OpenShift. Under sustained load of about 200 req/s it showed GC pauses of 500ms or more and erratic p99 latency, caused by async fan-out of 3-5 roughly 2MB JSON calls per request on the default ForkJoinPool, MDC leakage on pooled threads, and a non-thread-safe HashSet. A dedicated bounded executor, MDC restore in a finally block, and a concurrent set cut peak GC pauses below 80ms and heap use from about 85-90% to about 50-60%. The authors argue the migration exposed a latent bug rather than causing it, and warn that virtual threads alone would make it worse.",
+  "themes": [
+    {
+      "theme": "Root cause: fan-out memory pressure",
+      "insights": [
+        {
+          "claim": "A Java service fanning out each request into three to five asynchronous downstream calls returning roughly 2MB JSON payloads, deserialized via RestTemplate and Jackson into DTOs, produced major GC pauses of about 500ms or longer and erratic p99 latency at around 200 requests per second on JDK 21 with Parallel GC and a 4GB heap.",
+          "speaker": "Raju Challagundla",
+          "type": "data_point",
+          "entities": [
+            "Java",
+            "JDK 21",
+            "RestTemplate",
+            "Jackson",
+            "Parallel GC"
+          ],
+          "conviction": "high",
+          "so_what": "Large-payload API aggregation is a hidden infrastructure cost driver in enterprise Java estates during cloud migrations.",
+          "quote": null,
+          "locator": "What Was Happening",
+          "quote_verified": false
+        },
+        {
+          "claim": "Doubling the maximum heap from 4GB to 8GB with a matching container memory increase did not fix the instability, showing the problem was the execution pattern rather than heap size.",
+          "speaker": "Raju Challagundla",
+          "type": "causal",
+          "entities": [
+            "JVM heap",
+            "containers"
+          ],
+          "conviction": "high",
+          "so_what": "Throwing memory at GC problems inflates cloud spend without fixing them; concurrency design matters more.",
+          "quote": null,
+          "locator": "We tested this flow on JDK 21",
+          "quote_verified": false
+        },
+        {
+          "claim": "The organization's container base image hard-coded Parallel GC, so attempts to enable G1 via application JVM options caused pod startup failures because multiple garbage collectors were specified.",
+          "speaker": "Raju Challagundla",
+          "type": "anecdote",
+          "entities": [
+            "G1",
+            "Parallel GC",
+            "OpenShift"
+          ],
+          "conviction": "high",
+          "so_what": "Platform-level base-image defaults can silently constrain application tuning in enterprise Kubernetes environments.",
+          "quote": null,
+          "locator": "Parallel GC was explicitly configured",
+          "quote_verified": false
+        },
+        {
+          "claim": "Calling CompletableFuture.supplyAsync() without an executor uses ForkJoinPool.commonPool() on JDK 21 (or a new thread per task if parallelism is below two), leaving fan-out work without workload-specific control over threads, queuing and saturation.",
+          "speaker": "Raju Challagundla",
+          "type": "causal",
+          "entities": [
+            "CompletableFuture",
+            "ForkJoinPool"
+          ],
+          "conviction": "high",
+          "so_what": "A common Java anti-pattern; auditing for it is a cheap reliability win.",
+          "quote": null,
+          "locator": "No Explicit Executor",
+          "quote_verified": false
+        },
+        {
+          "claim": "Heap dumps showed byte[] and String instances from response processing kept reachable through futures held by the aggregation logic, because joining a CompletableFuture does not clear its stored result.",
+          "speaker": "Raju Challagundla",
+          "type": "data_point",
+          "entities": [
+            "Eclipse Memory Analyzer",
+            "jcmd",
+            "CompletableFuture"
+          ],
+          "conviction": "high",
+          "so_what": "Diagnostic insight: retained futures, not leaks in libraries, can drive heap growth in async aggregation.",
+          "quote": "Joining a future does not clear its stored result.",
+          "locator": "How We Diagnosed The Problem",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "theme": "Fix and measured results",
+      "insights": [
+        {
+          "claim": "The fix moved fan-out to a dedicated ThreadPoolExecutor (20 core, 50 max threads, 1,000-task queue, CallerRunsPolicy), restored MDC in a finally block with MDC.clear() for empty maps, and replaced HashSet with ConcurrentHashMap.newKeySet().",
+          "speaker": "Raju Challagundla",
+          "type": "framework",
+          "entities": [
+            "ThreadPoolExecutor",
+            "CallerRunsPolicy",
+            "MDC",
+            "ConcurrentHashMap"
+          ],
+          "conviction": "high",
+          "so_what": "A reusable remediation template for async-heavy Java services.",
+          "quote": null,
+          "locator": "The Fix",
+          "quote_verified": false
+        },
+        {
+          "claim": "After the fix, at the same roughly 200 requests per second, peak major GC pauses fell from about 500ms or more to under 80ms, heap utilization under load dropped from about 85-90% to about 50-60%, and incorrect correlation IDs in logs were eliminated, with payload sizes unchanged.",
+          "speaker": "Raju Challagundla",
+          "type": "data_point",
+          "entities": [
+            "JDK 21",
+            "Parallel GC"
+          ],
+          "conviction": "high",
+          "so_what": "Concurrency control alone can roughly halve heap pressure, which translates to smaller container footprints.",
+          "quote": null,
+          "locator": "Table 1",
+          "quote_verified": false
+        },
+        {
+          "claim": "The authors attribute the improvement plausibly to faster request completion reducing how many requests retain response graphs at once, but concede their figures do not quantify that effect and that the join() calls impose no overall aggregation deadline beyond a 20-second client timeout.",
+          "speaker": "Raju Challagundla",
+          "type": "causal",
+          "entities": [
+            "RestTemplate"
+          ],
+          "conviction": "medium",
+          "so_what": "Honest caveat: the fix is empirically effective but the causal attribution is partial.",
+          "quote": null,
+          "locator": "Why This Worked",
+          "quote_verified": false
+        },
+        {
+          "claim": "MDC and other ThreadLocal state set on pooled threads without being restored leaks across requests, showing up as correlation IDs from one request appearing on another's log lines.",
+          "speaker": "Raju Challagundla",
+          "type": "causal",
+          "entities": [
+            "MDC",
+            "ThreadLocal",
+            "Splunk"
+          ],
+          "conviction": "high",
+          "so_what": "Log-correlation errors undermine observability and incident forensics in regulated environments.",
+          "quote": "On pooled threads, leaving them set is a leak waiting to cause a problem.",
+          "locator": "Lessons Learned",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "theme": "Migration as stress test",
+      "insights": [
+        {
+          "claim": "The authors stress the GC instability was not a Tomcat defect: moving to Tomcat on OpenShift containers sustained higher concurrency and tighter memory limits, exposing a memory-heavy async pattern that already existed under WebSphere.",
+          "speaker": "Raju Challagundla",
+          "type": "contrarian",
+          "entities": [
+            "Tomcat",
+            "OpenShift",
+            "WebSphere"
+          ],
+          "conviction": "high",
+          "so_what": "Legacy-to-container migrations carry hidden performance remediation costs that should be budgeted.",
+          "quote": "If something breaks, the new runtime is often the messenger, not the cause.",
+          "locator": "Why It Showed Up After Moving to Tomcat/Containers",
+          "quote_verified": true
+        },
+        {
+          "claim": "For a 4GiB maximum JVM heap, the authors recommend a 6Gi container memory limit, leaving 2GiB for metaspace, thread stacks, direct buffers and native allocations.",
+          "speaker": "Raju Challagundla",
+          "type": "framework",
+          "entities": [
+            "JVM",
+            "containers"
+          ],
+          "conviction": "medium",
+          "so_what": "Rule of thumb for sizing Java containers, relevant to Kubernetes cost planning.",
+          "quote": null,
+          "locator": "Container memory limits constrain the headroom",
+          "quote_verified": false
+        },
+        {
+          "claim": "Early warning signs of this issue include minor GCs reclaiming less per cycle under load, heap utilization climbing without plateau, wrong correlation IDs in logs, and supplyAsync() calls without an explicit executor.",
+          "speaker": "Raju Challagundla",
+          "type": "framework",
+          "entities": [
+            "GC logs",
+            "CompletableFuture",
+            "MDC"
+          ],
+          "conviction": "high",
+          "so_what": "Checklist usable by SRE teams to catch the problem before production incidents.",
+          "quote": null,
+          "locator": "How to Tell If Your Service Has This Problem",
+          "quote_verified": false
+        }
+      ]
+    },
+    {
+      "theme": "Virtual threads caveat",
+      "insights": [
+        {
+          "claim": "JDK 21 virtual threads would not solve this problem and could worsen it: by removing platform-thread starvation they eliminate the accidental rate limiting of shared pools, letting thousands of large payloads hit the heap simultaneously and accelerating out-of-memory conditions unless a semaphore or similar admission control is added.",
+          "speaker": "Raju Challagundla",
+          "type": "contrarian",
+          "entities": [
+            "virtual threads",
+            "JDK 21"
+          ],
+          "conviction": "high",
+          "so_what": "Teams adopting virtual threads for I/O-heavy fan-out must add explicit concurrency limits or risk OOM incidents.",
+          "quote": "they eliminate the accidental rate-limiting behavior of shared pools",
+          "locator": "Virtual threads, available in JDK 21",
+          "quote_verified": true
+        },
+        {
+          "claim": "ScopedValue became a final API in JDK 25 after previewing in JDK 21, offering scoped context bindings, though MDC logging integration must still be handled explicitly.",
+          "speaker": "Raju Challagundla",
+          "type": "data_point",
+          "entities": [
+            "ScopedValue",
+            "JDK 25",
+            "MDC"
+          ],
+          "conviction": "high",
+          "so_what": "Newer Java releases offer safer request-context primitives, an incentive to upgrade JDK versions.",
+          "quote": null,
+          "locator": "For request context, ScopedValue became a final API",
+          "quote_verified": false
+        }
+      ]
+    }
+  ],
+  "insight_total": 14,
+  "top_entities": [
+    "CompletableFuture",
+    "JDK 21",
+    "MDC",
+    "Tomcat",
+    "OpenShift",
+    "WebSphere",
+    "Parallel GC",
+    "ForkJoinPool",
+    "virtual threads",
+    "Jackson",
+    "ScopedValue"
+  ],
+  "source_meta": {
+    "author": "Raju Challagundla",
+    "word_count": 3608,
+    "paywalled": false
+  }
+}
