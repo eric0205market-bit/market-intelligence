@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
+<title>Twitter Data Intelligence</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --border: #e8e4df;
+  --border-light: #f0ede4;
+  --text: #1a1a1a;
+  --text-2: #555;
+  --text-3: #8a8a8a;
+  --accent: #2563eb;
+  --accent-bg: #f0f5ff;
+  --accent-2: #1d4ed8;
+  --tag-text: #0e7490;
+  --tag-bg: #e8f4f8;
+  --yellow: #fff5b3;
+  --yellow-border: #f0d966;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'IBM Plex Sans', sans-serif; font-size: 14px; line-height: 1.55;
+       background: var(--bg); color: var(--text); }
+.container { max-width: 960px; margin: 0 auto; padding: 24px 16px 80px; }
+
+/* HEADER */
+.header { display: flex; justify-content: space-between; align-items: baseline;
+          border-bottom: 2px solid var(--accent); padding-bottom: 12px; margin-bottom: 20px; }
+.title { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; color: var(--accent); }
+.subtitle { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--text-3); }
+
+/* FILTER BAR */
+.filter-bar { display: none; background: var(--yellow); border: 1px solid var(--yellow-border);
+              border-radius: 6px; padding: 8px 12px; margin-bottom: 16px;
+              align-items: center; gap: 10px; font-size: 13px; }
+.filter-bar.active { display: flex; }
+.filter-bar button { font-family: inherit; font-size: 12px; background: transparent;
+                     border: 1px solid var(--text); padding: 3px 10px; border-radius: 4px;
+                     cursor: pointer; }
+.filter-bar button:hover { background: rgba(0,0,0,0.05); }
+
+/* SUMMARY */
+.summary { background: var(--surface); border: 1px solid var(--border);
+           border-left: 4px solid var(--accent); border-radius: 6px;
+           padding: 16px 18px; margin-bottom: 20px; }
+.summary p { margin-bottom: 8px; }
+.summary p:last-child { margin-bottom: 0; }
+.summary strong { font-weight: 600; }
+
+/* SECTIONS (top-level collapsible) */
+.section { background: var(--surface); border: 1px solid var(--border);
+           border-radius: 6px; margin-bottom: 14px; overflow: hidden; }
+.section-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+                background: var(--accent-bg); cursor: pointer; user-select: none;
+                font-weight: 600; font-size: 13px; color: var(--accent-2); }
+.section-head:hover { background: #e1ecff; }
+.section-letter { font-family: 'IBM Plex Mono', monospace; font-size: 12px;
+                  min-width: 18px; }
+.section-name { flex: 1; }
+.section-count { font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+                 color: var(--text-3); }
+.section-arrow { font-size: 10px; transition: transform .2s; }
+.section.open .section-arrow { transform: rotate(90deg); }
+.section-body { display: none; padding: 6px 0; }
+.section.open .section-body { display: block; }
+
+/* TOPIC (nested collapsible inside Topics section) */
+.topic { border-bottom: 1px solid var(--border-light); }
+.topic:last-child { border-bottom: none; }
+.topic-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+              background: var(--accent-bg); cursor: pointer; user-select: none;
+              font-size: 13px; font-weight: 600; color: var(--accent-2); }
+.topic-head:hover { background: #e1ecff; }
+.topic-name { flex: 1; }
+.topic-count { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--text-3); }
+.topic-arrow { font-size: 10px; transition: transform .2s; }
+.topic.open .topic-arrow { transform: rotate(90deg); }
+.topic-body { display: none; padding: 4px 0 6px; }
+.topic.open .topic-body { display: block; }
+
+/* ITEM CARDS */
+.item-card { background: var(--surface); border: 1px solid var(--border);
+             border-radius: 6px; padding: 12px 14px; margin: 10px 16px; }
+.item-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+             flex-wrap: wrap; }
+.item-author { font-weight: 600; color: var(--accent); cursor: pointer; }
+.item-author:hover { text-decoration: underline; }
+.item-time { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--text-3); }
+.item-link { font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+             color: var(--accent); text-decoration: none; }
+.item-link:hover { text-decoration: underline; }
+.item-text { font-size: 13.5px; line-height: 1.6; color: var(--text);
+             white-space: pre-wrap; word-wrap: break-word; }
+
+/* DATA POINT TAGS */
+.data-points { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.dp-tag { font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+          background: var(--tag-bg); color: var(--tag-text);
+          padding: 2px 7px; border-radius: 4px; }
+
+/* CHARTS (large, NOT thumbnails) */
+.charts { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.chart { width: 100%; max-width: 420px; height: auto;
+         border: 1px solid var(--border); border-radius: 4px; cursor: zoom-in;
+         background: #f0ede4; }
+
+/* LIGHTBOX */
+.lightbox { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.85);
+            align-items: center; justify-content: center; z-index: 100; cursor: zoom-out; }
+.lightbox.open { display: flex; }
+.lightbox img { max-width: 92vw; max-height: 92vh;
+                box-shadow: 0 8px 40px rgba(0,0,0,.6); }
+
+/* LINKS */
+.link-row { padding: 8px 16px; border-bottom: 1px solid var(--border-light);
+            font-size: 13px; display: flex; gap: 12px; align-items: baseline; }
+.link-row:last-child { border-bottom: none; }
+.link-author { color: var(--text-3); min-width: 110px; cursor: pointer; }
+.link-author:hover { color: var(--accent); }
+.link-url { font-family: 'IBM Plex Mono', monospace; font-size: 12px;
+            color: var(--accent); text-decoration: none; word-break: break-all; flex: 1; }
+.link-url:hover { text-decoration: underline; }
+.link-desc { color: var(--text-2); font-size: 12px; }
+
+/* AUTHOR FILTER STATES */
+.filterable.match { background: var(--yellow); border-color: var(--yellow-border); }
+.filterable.dim { opacity: 0.25; }
+
+/* STATS BAR */
+.stats { margin-top: 24px; padding: 10px 14px; background: var(--surface);
+         border: 1px solid var(--border); border-radius: 6px;
+         font-family: 'IBM Plex Mono', monospace; font-size: 11.5px;
+         color: var(--text-2); display: flex; gap: 18px; flex-wrap: wrap; }
+.stats strong { color: var(--text); font-weight: 600; }
+
+.empty { color: var(--text-3); font-size: 13px; padding: 14px 18px; font-style: italic; }
+
+@media (max-width: 640px) {
+  .container { padding: 16px 12px 60px; }
+  .item-card { margin: 8px 10px; }
+  .link-row { flex-direction: column; gap: 4px; }
+  .link-author { min-width: 0; }
+  .header { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .chart { max-width: 100%; }
+}
+</style>
+</head>
+<body>
+<a href="../index.html" id="mi-back" style="position:fixed;top:12px;left:12px;z-index:9999;background:#1a1a2e;color:white;border-radius:20px;padding:6px 14px;font-size:14px;text-decoration:none;opacity:0.85;box-shadow:0 2px 8px rgba(0,0,0,0.3);min-height:44px;display:inline-flex;align-items:center;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.85'">← MI</a>
+<div class="container">
+  <div class="header">
+    <div class="title">Twitter Data Intelligence</div>
+    <div class="subtitle" id="report-date">—</div>
+  </div>
+
+  <div class="filter-bar" id="filter-bar">
+    <span>Filtered to <strong id="filter-name"></strong></span>
+    <button onclick="clearFilter()">Clear</button>
+  </div>
+
+  <div id="app"></div>
+
+  <div class="stats" id="stats"></div>
+</div>
+
+<div class="lightbox" id="lightbox" onclick="closeLightbox()">
+  <img id="lightbox-img" alt="">
+</div>
+
+<script>
+const REPORT_DATA = {
+ "report_type": "TWITTER DATA INTELLIGENCE",
+ "collected_at": "2026-12-27T06:21:41Z",
+ "input_stats": {
+  "total_tweets": 33,
+  "unique_authors": 9,
+  "tweets_with_images": 19,
+  "after_filter": 30
+ },
+ "summary": "Holiday-week flow: 30 items from 9 accounts, 19 with charts, dominated by kurtsaltrichter's Santa-rally chart set and KobeissiLetter macro data. Themes: volatility/credit confirming the December equity retest, a hawkish-Fed vs slowing-growth setup, record M2 and federal debt, and US–Cuba escalation.\n\n**Key numbers:** VIX 14.82 Christmas Eve close vs 35.89 at Nov 20 low; HY spreads 3.55pp (Dec 23) vs 3.91pp (Dec 15); CTAs back to 13.6% net long; GDPNow Q4 0.8% while Kalshi prices 88% odds of a January hike; M2 record $23.62T (+6.2% YoY); US federal debt $40.87T; TSA holiday travel -4.6% YoY.",
+ "topics": [
+  {
+   "topic": "Market Data — Equities, Volatility & Credit",
+   "items": [
+    {
+     "author": "mark_ungewitter",
+     "description": "VIX term structure re-steepening after inversion; historical study of SPX bottoms following such re-steepening since 2014.",
+     "tweet_url": "https://x.com/mark_ungewitter/status/2136965681102934502",
+     "images": [
+      "https://pbs.twimg.com/media/HagFvaUXsAAB4Do.png"
+     ],
+     "data_points": [
+      "8 of 10 prior cases = durable SPX bottom",
+      "Sample since 2014"
+     ],
+     "created_at": "2026-12-26T23:21:35.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "VIX on S&P 500 retest of November low: VIX close 35.89 (Nov 20) vs 25.40 (Dec 15) at near-identical price; stair-step of higher VIX lows broke Dec 18.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136994244459962525",
+     "images": [
+      "https://pbs.twimg.com/media/Hagg8I0W4AAYcu1.jpg"
+     ],
+     "data_points": [
+      "VIX 35.89 close Nov 20 (intraday 40.03)",
+      "VIX 25.40 on Dec 15 retest",
+      "VIX 14.82 Christmas Eve close",
+      "VIX floor 13.80–14.80"
+     ],
+     "created_at": "2026-12-27T01:15:05.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "ICE BofA US High Yield OAS: widened to 3.91pp on Dec 15 retest, then tightened to 3.55pp by Dec 23, below the Nov 20 stock-low level.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136964040698028285",
+     "images": [
+      "https://pbs.twimg.com/media/HagFeIaWUAAAstq.jpg"
+     ],
+     "data_points": [
+      "HY spread 3.91pp Dec 15",
+      "HY spread 3.76pp Nov 20",
+      "HY spread 3.55pp Dec 23"
+     ],
+     "created_at": "2026-12-26T23:15:04.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "$QQQ vs S&P 500: Nasdaq 100 made a higher low on the December retest and cleared its downtrend line Dec 17.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136949004730605860",
+     "images": [
+      "https://pbs.twimg.com/media/Haf3y68WkAARuZn.jpg"
+     ],
+     "data_points": [
+      "QQQ -19.9% Oct 6 → Nov 20",
+      "QQQ low $606 (Nov 20)",
+      "QQQ retest low $626",
+      "QQQ close $680.84",
+      "QQQ ~1% below 200-dma"
+     ],
+     "created_at": "2026-12-26T22:15:19.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "Santa Claus rally window seasonality (last 5 trading days + first 2 of new year); window has missed 3 straight years.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136931338041126978",
+     "images": [
+      "https://pbs.twimg.com/media/HafnuluWwAA3chB.jpg"
+     ],
+     "data_points": [
+      "SPX up in 58 of 76 windows since 1950 (76%)",
+      "Avg window +1.3%",
+      "Window opened +0.7%",
+      "Avg path → SPX ~7,475 by Jan 5",
+      "Close < 7,378 = 4th straight miss"
+     ],
+     "created_at": "2026-12-26T21:05:07.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "Solar and lithium ETFs vs S&P 500 since early 2022, alongside China's planned 2027 capacity limits on solar and battery output.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136940123807797592",
+     "images": [
+      "https://pbs.twimg.com/media/Hafvt--XIAAgyw1.jpg"
+     ],
+     "data_points": [
+      "$TAN -50.9% since early 2022",
+      "$LIT -35.5%",
+      "$SPY +55.0%",
+      "China ~80% of global solar modules, >80% battery capacity"
+     ],
+     "created_at": "2026-12-26T21:40:02.000Z"
+    }
+   ]
+  },
+  {
+   "topic": "Fund Flows & Positioning",
+   "items": [
+    {
+     "author": "kurtsaltrichter",
+     "description": "CTA / trend-follower equity exposure flipped from heavily short to net long since mid-December after the rebound off Dec 15 close.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136901150192357836",
+     "images": [
+      "https://pbs.twimg.com/media/HafMRScXwAAfKN-.jpg"
+     ],
+     "data_points": [
+      "CTA net long 13.6% of NAV",
+      "Crowded-long zone +40%",
+      "SPX +7.8% off Dec 15 close",
+      "Key SPX level 7,427"
+     ],
+     "created_at": "2026-12-26T19:05:10.000Z"
+    }
+   ]
+  },
+  {
+   "topic": "Rates, Central Banks & Inflation",
+   "items": [
+    {
+     "author": "kurtsaltrichter",
+     "description": "Atlanta Fed GDPNow Q4 tracker path vs Kalshi odds of a January Fed hike.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136889800938357223",
+     "images": [
+      "https://pbs.twimg.com/media/HafB8zoXIAAe5Hm.jpg"
+     ],
+     "data_points": [
+      "GDPNow 3.5% (Nov 9) → 1.6% (Dec 8) → 0.8% (Dec 23)",
+      "Kalshi: 88% Jan 25bp hike, 11% hold"
+     ],
+     "created_at": "2026-12-26T18:20:04.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "Average interest rate on US Treasury marketable notes vs Fed funds rate; 57 consecutive monthly increases.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2137009353286656060",
+     "images": [
+      "https://pbs.twimg.com/media/HagurrlWkAA_I-D.jpg"
+     ],
+     "data_points": [
+      "Avg note rate 1.40% (Feb 2022) → 3.45% (Nov 2026)",
+      "57 straight monthly increases",
+      "Total marketable debt avg rate 3.63%, highest since Sep 2008",
+      "5y yield ~4.86%, 1.41pt rollover gap",
+      "Fed funds 5.50% → 3.75% → 4.25%"
+     ],
+     "created_at": "2026-12-27T02:15:08.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "Bank of Canada policy rate vs Canadian CPI: two hikes in six weeks while headline CPI fell.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2137024481235267819",
+     "images": [
+      "https://pbs.twimg.com/media/Hag8cPnWAAATJNS.jpg"
+     ],
+     "data_points": [
+      "BoC 2.25% → 2.50% (late Oct) → 2.75% (Dec)",
+      "Canada CPI 3.1% (Oct) → 2.4% (Nov) YoY",
+      "Gasoline inflation 30.9% → 11.1%"
+     ],
+     "created_at": "2026-12-27T03:15:14.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "Richmond Fed / Duke CFO Survey Q4: expected price increases, with core PCE context.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136971586909458811",
+     "images": [
+      "https://pbs.twimg.com/media/HagMVXcWYAALVbI.jpg"
+     ],
+     "data_points": [
+      "CFO expected 2026 price hikes 6.0% (from 5.3% in Q3)",
+      "2027 projected 4.4%",
+      "Nov core PCE 3.4% YoY"
+     ],
+     "created_at": "2026-12-26T23:45:03.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "NY Fed Survey of Consumer Expectations: unemployment expectations and 1y inflation expectations peaked in October, eased in November.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136877282362798107",
+     "images": [
+      "https://pbs.twimg.com/media/Hae2kISXEAAC95q.jpg"
+     ],
+     "data_points": [
+      "Expected unemployment odds 45.3% (Oct) → 41.8% (Nov)",
+      "1y inflation expectations 3.9% → 3.5%",
+      "Expected household spending 5.4%",
+      "Missed-payment probability 12.4%"
+     ],
+     "created_at": "2026-12-26T17:30:20.000Z"
+    },
+    {
+     "author": "EPBResearch",
+     "description": "Two-panel chart (quoting a chart on household income share not from employment): inflation increasingly from excess demand; Fed mainly influences the labor-income side.",
+     "tweet_url": "https://x.com/EPBResearch/status/2136881908172865593",
+     "images": [],
+     "data_points": [
+      "Majority of household income heading toward non-employment sources"
+     ],
+     "created_at": "2026-12-26T17:48:42.000Z"
+    },
+    {
+     "author": "prometheusmacro",
+     "description": "Chart of past disinflation episodes: hikes required per point of inflation reduction, with unemployment doing most of the work.",
+     "tweet_url": "https://x.com/prometheusmacro/status/2136964681244057615",
+     "images": [
+      "https://pbs.twimg.com/media/HagGAcAWQAAvA8C.png"
+     ],
+     "data_points": [
+      "~200bp of hikes per 1pt of inflation reduction"
+     ],
+     "created_at": "2026-12-26T23:17:37.000Z"
+    }
+   ]
+  },
+  {
+   "topic": "Economic Indicators — Labor, Money & Fiscal",
+   "items": [
+    {
+     "author": "KobeissiLetter",
+     "description": "US M2 money supply at record in November; fifth consecutive month of accelerating YoY growth.",
+     "tweet_url": "https://x.com/KobeissiLetter/status/2136958941519052909",
+     "images": [
+      "https://pbs.twimg.com/media/HaUGEPaWkAAAIGD.png"
+     ],
+     "data_points": [
+      "M2 +$91B in Nov to record $23.62T",
+      "M2 YoY +$1.37T / +6.2%",
+      "YTD +$1.29T / +5.8%",
+      "Since Jan 2020: +6.4% annualized (~$1.2T/yr)",
+      "2010–2020: +6.2% annualized (~$695B/yr)"
+     ],
+     "created_at": "2026-12-26T22:54:49.000Z"
+    },
+    {
+     "author": "KobeissiLetter",
+     "description": "US federal debt trajectory: Q4 2026 increase to a new record.",
+     "tweet_url": "https://x.com/KobeissiLetter/status/2136917535555547434",
+     "images": [
+      "https://pbs.twimg.com/media/HaY5M87WgAAbbVJ.jpg"
+     ],
+     "data_points": [
+      "Debt +$693B in Q4 2026 to $40.87T",
+      "~$8B/day",
+      "2026 YTD +$2.44T vs +$2.20T in 2025",
+      "+$17.66T since end-2019 (~$210B/month)",
+      "Pace → $45T by Q4 2028"
+     ],
+     "created_at": "2026-12-26T20:10:17.000Z"
+    },
+    {
+     "author": "KobeissiLetter",
+     "description": "JOLTS information-sector hires rate and hires level, October.",
+     "tweet_url": "https://x.com/KobeissiLetter/status/2136981168440451570",
+     "images": [
+      "https://pbs.twimg.com/media/HZ6RNOeXsAAZERC.jpg"
+     ],
+     "data_points": [
+      "Info hires rate +0.7pp to 4.1% (highest since Jun 2022)",
+      "+1.7pp over 2 months (largest since Oct 2020)",
+      "Info hires +43k over 2 months to 111k",
+      "2022–2025 avg ~82k"
+     ],
+     "created_at": "2026-12-27T00:23:08.000Z"
+    },
+    {
+     "author": "KobeissiLetter",
+     "description": "Indeed 2026 Workforce Insights Survey: share of workers unable to cover one month of expenses after job loss, by country.",
+     "tweet_url": "https://x.com/KobeissiLetter/status/2136884758710022382",
+     "images": [
+      "https://pbs.twimg.com/media/HaeTHf7XgAEzUUC.jpg"
+     ],
+     "data_points": [
+      "US 23% (highest of 8)",
+      "UK 21%, Canada/France 20%",
+      "Germany 18%, Japan/Australia 16%",
+      "US women 28% vs men 18%",
+      "47% of US workers can't cover 3–6 months"
+     ],
+     "created_at": "2026-12-26T18:00:02.000Z"
+    },
+    {
+     "author": "kurtsaltrichter",
+     "description": "TSA holiday checkpoint throughput Dec 1–25 vs prior years.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136979195766927594",
+     "images": [
+      "https://pbs.twimg.com/media/HagTQRTXMAAz-3e.jpg"
+     ],
+     "data_points": [
+      "58.26M travelers vs 61.04M last year (-4.6%)",
+      "~5% below 2024",
+      "Christmas Day 1.98M (lowest since 2022, below 2019)",
+      "Christmas Eve -5.6% YoY"
+     ],
+     "created_at": "2026-12-27T00:15:18.000Z"
+    }
+   ]
+  },
+  {
+   "topic": "Earnings & Corporate",
+   "items": [
+    {
+     "author": "kurtsaltrichter",
+     "description": "$AXP vs $SPY YTD amid premium card fee/perks competition.",
+     "tweet_url": "https://x.com/kurtsaltrichter/status/2136916232808923222",
+     "images": [
+      "https://pbs.twimg.com/media/HafZ_W5W8AAStzn.jpg"
+     ],
+     "data_points": [
+      "Amex Platinum fee $695 → $895, ~99% retention",
+      "Chase $795, Citi $595",
+      "Amex Q3 reward expenses +15.6% YoY to $8.9B",
+      "$AXP -17.1% YTD vs $SPY +8.6%"
+     ],
+     "created_at": "2026-12-26T20:05:06.000Z"
+    }
+   ]
+  },
+  {
+   "topic": "Geopolitics & Energy News",
+   "items": [
+    {
+     "author": "KobeissiLetter",
+     "description": "US and Dominican Republic seized a diesel shipment bound for Cuba amid fuel blockade; US aerial refueling aircraft deployed to Florida.",
+     "tweet_url": "https://x.com/KobeissiLetter/status/2137005984522358821",
+     "images": [],
+     "data_points": [
+      "70,200 gallons diesel seized",
+      "~20 aerial refueling aircraft deployed to Florida"
+     ],
+     "created_at": "2026-12-27T02:01:45.000Z"
+    },
+    {
+     "author": "KobeissiLetter",
+     "description": "US deployed military refueling tankers to Florida as Trump weighs military action against Cuba (Miami Herald); Cuba intensifying defense preparations.",
+     "tweet_url": "https://x.com/KobeissiLetter/status/2136888333326266739",
+     "images": [],
+     "data_points": [
+      ">12 refueling tankers deployed"
+     ],
+     "created_at": "2026-12-26T18:14:14.000Z"
+    }
+   ]
+  },
+  {
+   "topic": "Crypto Data",
+   "items": [
+    {
+     "author": "benjamincowen",
+     "description": "Video interview with @terryharmonic on Bitcoin.",
+     "tweet_url": "https://x.com/benjamincowen/status/2136901856181801021",
+     "images": [],
+     "data_points": [],
+     "created_at": "2026-12-26T19:07:58.000Z"
+    },
+    {
+     "author": "benjamincowen",
+     "description": "Part 2 of the Bitcoin interview (video).",
+     "tweet_url": "https://x.com/benjamincowen/status/2137043601121325248",
+     "images": [],
+     "data_points": [],
+     "created_at": "2026-12-27T04:31:13.000Z"
+    }
+   ]
+  },
+  {
+   "topic": "Other — Media, Tech & Commentary",
+   "items": [
+    {
+     "author": "charliebilello",
+     "description": "Weekly video: 'The Week in Charts' covering key market charts and themes.",
+     "tweet_url": "https://x.com/charliebilello/status/2136960348385079656",
+     "images": [],
+     "data_points": [],
+     "created_at": "2026-12-26T23:00:24.000Z"
+    },
+    {
+     "author": "a16z",
+     "description": "a16z clip — Joe Liemandt (Alpha School) on education reinvention, comparing AI to the 1910 tractor shift.",
+     "tweet_url": "https://x.com/a16z/status/2136933147984191938",
+     "images": [],
+     "data_points": [
+      "1910: 90% of US had 8th-grade education",
+      ">30% of US were farmers"
+     ],
+     "created_at": "2026-12-26T21:12:19.000Z"
+    },
+    {
+     "author": "a16z",
+     "description": "a16z clip — Erik Torenberg on the 'peer-to-peer credential' vs a college degree.",
+     "tweet_url": "https://x.com/a16z/status/2136918304682082538",
+     "images": [],
+     "data_points": [],
+     "created_at": "2026-12-26T20:13:20.000Z"
+    },
+    {
+     "author": "a16z",
+     "description": "a16z clip — Emmett Shear on hiring before vs after product-market fit.",
+     "tweet_url": "https://x.com/a16z/status/2136903154461806744",
+     "images": [],
+     "data_points": [],
+     "created_at": "2026-12-26T19:13:08.000Z"
+    },
+    {
+     "author": "a16z",
+     "description": "a16z clip — Palmer Luckey on cycles of tech doubt preceding abundance.",
+     "tweet_url": "https://x.com/a16z/status/2136887338924138789",
+     "images": [],
+     "data_points": [],
+     "created_at": "2026-12-26T18:10:17.000Z"
+    },
+    {
+     "author": "EricBalchunas",
+     "description": "Reply: passive index investing ('$VOO & Chill').",
+     "tweet_url": "https://x.com/EricBalchunas/status/2136962804175548892",
+     "images": [],
+     "data_points": [
+      "$VOO"
+     ],
+     "created_at": "2026-12-26T23:10:10.000Z"
+    }
+   ]
+  }
+ ],
+ "links": [
+  {
+   "author": "kurtsaltrichter",
+   "url": "https://www.kurtaltrichter.com/p/the-charts-are-pointing-to-a-santa",
+   "description": "Full report: 'The charts are pointing to a Santa rally' (VIX, HY spreads, QQQ, CTAs, seasonality)"
+  },
+  {
+   "author": "charliebilello",
+   "url": "https://www.youtube.com/watch?v=wHKz3BEGeoo",
+   "description": "The Week in Charts — video"
+  },
+  {
+   "author": "benjamincowen",
+   "url": "https://www.youtube.com/watch?v=45tQDJaPQCM",
+   "description": "Bitcoin interview with @terryharmonic, part 1"
+  },
+  {
+   "author": "benjamincowen",
+   "url": "https://m.youtube.com/watch?v=PMzC4pARZEY",
+   "description": "Bitcoin interview, part 2"
+  },
+  {
+   "author": "kurtsaltrichter",
+   "url": "http://Massive.com",
+   "description": "Data source cited (market data)"
+  }
+ ],
+ "coverage": {
+  "authors_covered": 9,
+  "authors_total": 9
+ }
+};
+
+// ---------- helpers ----------
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+function escapeAttr(s) { return escapeHtml(s).replace(/`/g, '&#96;'); }
+
+function renderBold(text) {
+  return escapeHtml(text).replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
+}
+
+function relativeTime(iso) {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (isNaN(dt.getTime())) return '';
+  const secs = Math.max(0, (Date.now() - dt.getTime()) / 1000);
+  if (secs < 60)   return Math.floor(secs) + 's ago';
+  const mins = secs / 60;
+  if (mins < 60)   return Math.floor(mins) + 'm ago';
+  const hrs  = mins / 60;
+  if (hrs < 48)    return Math.floor(hrs) + 'h ago';
+  return Math.floor(hrs / 24) + 'd ago';
+}
+
+function authorTag(name, cls = 'item-author') {
+  if (!name) return '';
+  return `<span class="${cls}" onclick="filterAuthor('${escapeAttr(name)}')">@${escapeHtml(name)}</span>`;
+}
+
+// ---------- rendering ----------
+function renderCharts(images) {
+  if (!images || !images.length) return '';
+  return `<div class="charts">` + images.map(u =>
+    `<img src="${escapeAttr(u)}" class="chart" loading="lazy" alt="" onclick="openLightbox('${escapeAttr(u)}')">`
+  ).join('') + `</div>`;
+}
+
+function renderDataPoints(points) {
+  if (!points || !points.length) return '';
+  return `<div class="data-points">` + points.map(p =>
+    `<span class="dp-tag">${escapeHtml(p)}</span>`
+  ).join('') + `</div>`;
+}
+
+function renderItem(item) {
+  const author = item.author || item.author_username || '';
+  const time = relativeTime(item.created_at);
+  const link = item.tweet_url
+    ? `<a class="item-link" href="${escapeAttr(item.tweet_url)}" target="_blank" rel="noopener">tweet →</a>`
+    : '';
+  const body = item.description || item.text || '';
+  return `
+    <div class="item-card filterable" data-author="${escapeAttr(author).toLowerCase()}">
+      <div class="item-head">
+        ${authorTag(author)}
+        ${time ? `<span class="item-time">${time}</span>` : ''}
+        ${link}
+      </div>
+      ${body ? `<div class="item-text">${escapeHtml(body)}</div>` : ''}
+      ${renderDataPoints(item.data_points)}
+      ${renderCharts(item.images)}
+    </div>`;
+}
+
+function renderTopic(topic, idx) {
+  const items = (topic.items || []).map(renderItem).join('');
+  const name = topic.topic || topic.name || `Topic ${idx + 1}`;
+  return `
+    <div class="topic">
+      <div class="topic-head" onclick="toggleTopic(this)">
+        <span class="topic-name">${escapeHtml(name)}</span>
+        <span class="topic-count">${(topic.items || []).length}</span>
+        <span class="topic-arrow">▸</span>
+      </div>
+      <div class="topic-body">${items || '<div class="empty">No items.</div>'}</div>
+    </div>`;
+}
+
+function renderLink(l) {
+  const author = l.author || l.author_username || '';
+  const url = l.url || (l.resolved || l.tco) || '';
+  return `
+    <div class="link-row filterable" data-author="${escapeAttr(author).toLowerCase()}">
+      ${author ? authorTag(author, 'link-author') : '<span class="link-author">—</span>'}
+      <a class="link-url" href="${escapeAttr(url)}" target="_blank" rel="noopener">${escapeHtml(url)}</a>
+      ${l.description ? `<span class="link-desc">${escapeHtml(l.description)}</span>` : ''}
+    </div>`;
+}
+
+function renderSection(letter, name, body, count) {
+  return `
+    <div class="section">
+      <div class="section-head" onclick="toggleSection(this)">
+        <span class="section-letter">${letter}.</span>
+        <span class="section-name">${escapeHtml(name)}</span>
+        <span class="section-count">${count}</span>
+        <span class="section-arrow">▸</span>
+      </div>
+      <div class="section-body">${body}</div>
+    </div>`;
+}
+
+function renderSummary(text) {
+  if (!text) return '';
+  const paragraphs = String(text).split(/\n\n+/).filter(Boolean)
+    .map(p => `<p>${renderBold(p)}</p>`).join('');
+  return `<div class="summary">${paragraphs}</div>`;
+}
+
+function renderStats(d) {
+  const parts = [];
+  const cov = d.coverage || {};
+  if (cov.authors_covered != null && cov.authors_total != null) {
+    const pct = cov.authors_total ? (100 * cov.authors_covered / cov.authors_total) : 0;
+    parts.push(`coverage <strong>${cov.authors_covered}/${cov.authors_total}</strong> (${pct.toFixed(0)}%)`);
+  }
+  const topicCount = (d.topics || []).length;
+  const itemCount = (d.topics || []).reduce((n, t) => n + (t.items || []).length, 0);
+  parts.push(`topics <strong>${topicCount}</strong>`);
+  parts.push(`items <strong>${itemCount}</strong>`);
+  if ((d.links || []).length) parts.push(`links <strong>${d.links.length}</strong>`);
+  return parts.join(' | ');
+}
+
+// ---------- interactions ----------
+function toggleSection(el) { el.parentElement.classList.toggle('open'); }
+function toggleTopic(el)   { el.parentElement.classList.toggle('open'); }
+
+function openLightbox(src) {
+  document.getElementById('lightbox-img').src = src;
+  document.getElementById('lightbox').classList.add('open');
+}
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('open');
+  document.getElementById('lightbox-img').src = '';
+}
+
+let activeFilter = null;
+function filterAuthor(name) {
+  if (!name) return;
+  activeFilter = String(name).toLowerCase();
+  document.querySelectorAll('.filterable').forEach(el => {
+    const a = (el.dataset.author || '').toLowerCase();
+    if (a === activeFilter) { el.classList.add('match'); el.classList.remove('dim'); }
+    else                    { el.classList.add('dim'); el.classList.remove('match'); }
+  });
+  document.getElementById('filter-name').textContent = '@' + name;
+  document.getElementById('filter-bar').classList.add('active');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function clearFilter() {
+  activeFilter = null;
+  document.querySelectorAll('.filterable').forEach(el => {
+    el.classList.remove('match'); el.classList.remove('dim');
+  });
+  document.getElementById('filter-bar').classList.remove('active');
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (document.getElementById('lightbox').classList.contains('open')) closeLightbox();
+    else if (activeFilter) clearFilter();
+  }
+});
+
+// ---------- main ----------
+function renderReport(d) {
+  if (!d || typeof d !== 'object') d = {};
+  document.getElementById('report-date').textContent = d.date || '';
+
+  const topicsBody = (d.topics || []).map(renderTopic).join('')
+                  || '<div class="empty">No topics.</div>';
+  const linksBody = (d.links || []).map(renderLink).join('');
+
+  const sections = [
+    renderSummary(d.summary),
+    renderSection('A', 'Topics', topicsBody, (d.topics || []).length),
+    linksBody ? renderSection('B', 'Link Queue', linksBody, (d.links || []).length) : '',
+  ].join('');
+
+  document.getElementById('app').innerHTML = sections || '<div class="empty">No report data.</div>';
+
+  // Auto-open the main section and the first topic.
+  document.querySelectorAll('.section').forEach((s, i) => { if (i === 0) s.classList.add('open'); });
+  const firstTopic = document.querySelector('.topic');
+  if (firstTopic) firstTopic.classList.add('open');
+
+  document.getElementById('stats').innerHTML = renderStats(d);
+}
+
+renderReport(REPORT_DATA);
+</script>
+</body>
+</html>
