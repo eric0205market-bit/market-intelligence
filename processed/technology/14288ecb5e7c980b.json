@@ -1,0 +1,239 @@
+{
+  "record_id": "14288ecb5e7c980b",
+  "source_type": "technology",
+  "source_name": "InfoQ",
+  "source_url": "https://www.infoq.com/articles/swift-concurrency-stale-results-cancellation-races/",
+  "title": "When Swift Actors Are Not Enough: Preventing Stale Results and Cancellation Races",
+  "published_date": "2026-12-30",
+  "language": "en",
+  "processed_at": "2027-01-01T11:06:31Z",
+  "processor": "claude-code-sub-opus",
+  "tags": [
+    "Tech"
+  ],
+  "gist": "Swift actors and Sendable prevent data races but not logical errors such as a late response from a signed-out session overwriting a new one. The author proposes a reference design that separates isolation, lifetime and commit authority, using session epochs, flight UUIDs and UI request IDs; it was tested only against simulated dependencies, not shown in production.",
+  "themes": [
+    {
+      "theme": "Compiler safety is not application correctness",
+      "insights": [
+        {
+          "claim": "A Swift app in which every entity is actor-isolated and every boundary-crossing value is Sendable can still display the wrong session's data if it accepts a late response from an earlier login.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "contrarian",
+          "entities": [
+            "Swift",
+            "Sendable"
+          ],
+          "conviction": "high",
+          "so_what": "Language-level concurrency safety does not remove stale-data risk in account-based apps; teams still need design review and race tests.",
+          "quote": "Compiler acceptance and successful happy-path requests do not establish application-level correctness.",
+          "locator": "The bug an actor cannot prevent / Key Takeaways",
+          "quote_verified": true
+        },
+        {
+          "claim": "Asynchronous app design needs three separate contracts before a network response becomes a valid UI update: isolation (who may access state), lifetime (who owns and may stop an operation) and commit authority (whether the result still belongs to the current request and session).",
+          "speaker": "Abhishek Gang Deb",
+          "type": "framework",
+          "entities": [
+            "Swift"
+          ],
+          "conviction": "high",
+          "so_what": "A reusable checklist for reviewing any async client code.",
+          "quote": "a completion may publish only while it still owns the state it intends to change",
+          "locator": "The bug an actor cannot prevent; closing section",
+          "quote_verified": true
+        },
+        {
+          "claim": "Swift actor methods are not transactions: because an actor can run other operations while a method is suspended, an old task's unconditional cleanup can delete the replacement task that took its place, even in an actor-protected dictionary.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "causal",
+          "entities": [
+            "Swift",
+            "actor reentrancy"
+          ],
+          "conviction": "high",
+          "so_what": "Check-then-await patterns inside actors are a specific place to look for hidden bugs.",
+          "quote": "The actor model does not make an entire async method a transaction",
+          "locator": "Why actor reentrancy needs version checks",
+          "quote_verified": true
+        },
+        {
+          "claim": "In Swift 6.2 with the NonisolatedNonsendingByDefault feature enabled, a nonisolated async function generally stays on its caller's actor, so moving expensive parsing into a plain async helper does not take it off that actor; an explicit @concurrent boundary is needed.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "causal",
+          "entities": [
+            "Swift 6.2",
+            "NonisolatedNonsendingByDefault",
+            "@concurrent"
+          ],
+          "conviction": "high",
+          "so_what": "Teams adopting approachable concurrency should audit CPU-heavy helpers and module isolation settings rather than assume async means off the main actor.",
+          "quote": "A Swift version number alone does not tell you where an async function will run.",
+          "locator": "Know which executor runs your code",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "theme": "Identity checks and shared-request ownership",
+      "insights": [
+        {
+          "claim": "Stale async results can be rejected with layered identities: a session epoch ties a result to the current login, a flight UUID identifies the exact producer, and a separate UI request UUID guards what reaches the screen.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "framework",
+          "entities": [
+            "Swift",
+            "UUID",
+            "@MainActor"
+          ],
+          "conviction": "high",
+          "so_what": "The pattern resembles optimistic concurrency control and makes invalidation independent of whether old network work actually stops.",
+          "quote": "logical invalidation does not depend on physical termination",
+          "locator": "Why actor reentrancy needs version checks; Session replacement; The UI is another freshness boundary",
+          "quote_verified": true
+        },
+        {
+          "claim": "When several screens share one in-flight request, one screen's cancellation should drop only its own subscription; the author's sample lets the producer run until completion or session invalidation, accepting some potentially unused work.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "framework",
+          "entities": [
+            "Swift",
+            "request coalescing"
+          ],
+          "conviction": "high",
+          "so_what": "Request sharing needs an explicit cancellation policy, trading wasted work against races with replacement requests.",
+          "quote": "If screen A disappears while screen B still needs the same response, cancelling A should not cancel B's work.",
+          "locator": "Cancel a caller without cancelling everyone",
+          "quote_verified": true
+        },
+        {
+          "claim": "Local request UUIDs show which user intent wins but do not establish server freshness, since a more recent request can still receive an older server replica's response; apps need a separate server-revision policy.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "causal",
+          "entities": [
+            "server replica",
+            "UUID"
+          ],
+          "conviction": "high",
+          "so_what": "Client-side fixes alone do not solve stale reads from replicated backends.",
+          "quote": "Request UUIDs express which local intent wins. They do not establish server freshness.",
+          "locator": "The UI is another freshness boundary",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "theme": "Load limits, timeouts and payments",
+      "insights": [
+        {
+          "claim": "Per-call concurrency limits multiply across an app: ten screens each limited to four operations can admit forty, so a process-wide resource limit needs a shared admission policy.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "framework",
+          "entities": [
+            "Swift",
+            "task groups"
+          ],
+          "conviction": "high",
+          "so_what": "Local throttles can give false comfort about backend load from mobile clients.",
+          "quote": "ten screens each using a limit of four can admit forty operations",
+          "locator": "Bound work at the right scope",
+          "quote_verified": true
+        },
+        {
+          "claim": "A Swift task-group timeout may overrun its nominal limit because the group waits for cancelled tasks to finish; the author recommends deadlines the network client can enforce and one overall time budget covering all retries.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "causal",
+          "entities": [
+            "Swift",
+            "task groups"
+          ],
+          "conviction": "high",
+          "so_what": "Check that timeouts are enforced at the transport layer and that retries are not stacked across layers.",
+          "quote": "If a dependency ignores cancellation, elapsed time can exceed the nominal timeout.",
+          "locator": "Timeouts, retries, and event delivery need policies",
+          "quote_verified": true
+        },
+        {
+          "claim": "Payments and other financial changes cannot rely on client timeouts or cancellation, because neither reveals whether the server committed the request; they need server-side idempotency and reconciliation rules.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "causal",
+          "entities": [
+            "payments",
+            "idempotency"
+          ],
+          "conviction": "high",
+          "so_what": "A concrete diligence question for fintech and commerce apps: how are ambiguous payment outcomes reconciled?",
+          "quote": "Cancellation cannot establish whether a server committed a request",
+          "locator": "Timeouts, retries, and event delivery need policies",
+          "quote_verified": true
+        }
+      ]
+    },
+    {
+      "theme": "Evidence and adoption",
+      "insights": [
+        {
+          "claim": "The author's companion Swift project reportedly passed all twelve scenario groups in local testing, but the results were not independently rerun for the published version and used simulated dependencies on macOS, with no iPhone performance measurement or proof of production use.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "data_point",
+          "entities": [
+            "Swift 6",
+            "macOS",
+            "iPhone"
+          ],
+          "conviction": "medium",
+          "so_what": "Treat the design as a reference pattern, not a production-proven one.",
+          "quote": "These results were not independently rerun for this version.",
+          "locator": "Test the race deliberately",
+          "quote_verified": true
+        },
+        {
+          "claim": "Concurrency tests should force specific interleavings, such as making an obsolete session's result arrive after its replacement has started, using a loader that ignores cancellation, instead of relying on sleeps or only asserting that cancellation was requested.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "framework",
+          "entities": [
+            "ControlledLoader",
+            "Swift"
+          ],
+          "conviction": "high",
+          "so_what": "Deterministic race tests are a better sign of reliability engineering than happy-path coverage.",
+          "quote": null,
+          "locator": "Test the race deliberately",
+          "quote_verified": false
+        },
+        {
+          "claim": "Teams should adopt Swift concurrency ownership rules one bounded feature at a time, and avoid using @unchecked Sendable, nonisolated(unsafe) or detached tasks merely to silence compiler diagnostics.",
+          "speaker": "Abhishek Gang Deb",
+          "type": "framework",
+          "entities": [
+            "Swift",
+            "@unchecked Sendable",
+            "nonisolated(unsafe)"
+          ],
+          "conviction": "high",
+          "so_what": "Counting such escape hatches could be a quick code-audit check on a Swift migration's quality.",
+          "quote": null,
+          "locator": "How to adopt this design incrementally",
+          "quote_verified": false
+        }
+      ]
+    }
+  ],
+  "insight_total": 13,
+  "top_entities": [
+    "Swift",
+    "Swift 6.2",
+    "Sendable",
+    "NonisolatedNonsendingByDefault",
+    "@MainActor",
+    "@concurrent",
+    "AsyncStream",
+    "SwiftUI",
+    "iOS"
+  ],
+  "source_meta": {
+    "author": "Abhishek Gang Deb",
+    "word_count": 4893,
+    "paywalled": false
+  }
+}
